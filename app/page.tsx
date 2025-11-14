@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
-import { useState, useRef } from "react";
+import { useState, useRef, type ReactNode } from "react";
 
 function LoadingOverlay({ show, label }: { show: boolean; label?: string }) {
   if (!show) return null;
@@ -27,12 +27,99 @@ export default function HomePage() {
   const [images, setImages] = useState<{ image_name: string; url: string }[]>(
     []
   );
+  const [webPageUrls, setWebPageUrls] = useState("");
   const [response, setResponse] = useState("");
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [responseData, setResponseData] = useState<any | null>(null);
 
   const filePickerRef = useRef<HTMLInputElement | null>(null);
+
+  const isUrl = (value: unknown) =>
+    typeof value === "string" && /^https?:\/\//i.test(value);
+
+  const renderAnchor = (url: string, label?: string) => (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-blue-600 hover:underline break-all"
+    >
+      {label ?? url}
+    </a>
+  );
+
+  const renderArrayValue = (arr: unknown[]): ReactNode => {
+    if (arr.length === 0) return "-";
+    const hasUrl = arr.some(isUrl);
+    if (hasUrl) {
+      return (
+        <div className="flex flex-col gap-1">
+          {arr.map((item, index) => (
+            <div key={index}>
+              {typeof item === "string" && isUrl(item)
+                ? renderAnchor(item)
+                : String(item)}
+            </div>
+          ))}
+        </div>
+      );
+    }
+    return arr.join(", ");
+  };
+
+  const renderMetadataValue = (value: unknown): ReactNode => {
+    if (value === null || value === undefined || value === "") {
+      return "-";
+    }
+    if (Array.isArray(value)) {
+      return renderArrayValue(value);
+    }
+    if (typeof value === "object") {
+      const entries = Object.entries(value as Record<string, unknown>);
+      if (entries.length === 0) return "-";
+      return (
+        <div className="space-y-1">
+          {entries.map(([subKey, subVal]) => (
+            <div key={subKey} className="flex gap-2">
+              <div className="w-32 text-gray-600">{subKey}</div>
+              <div className="flex-1">{renderMetadataValue(subVal)}</div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+    if (isUrl(value)) {
+      return renderAnchor(String(value));
+    }
+    return String(value);
+  };
+
+  const renderInlineValue = (value: unknown): ReactNode => {
+    if (value === null || value === undefined || value === "") {
+      return "-";
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 0) return "-";
+      return value.map((item, index) => (
+        <span key={index}>
+          {index > 0 && ", "}
+          {renderInlineValue(item)}
+        </span>
+      ));
+    }
+    if (isUrl(value)) {
+      return renderAnchor(String(value));
+    }
+    if (typeof value === "object") {
+      return (
+        <pre className="mt-1 inline-block whitespace-pre-wrap rounded bg-gray-100 px-2 py-1 text-xs">
+          {JSON.stringify(value, null, 2)}
+        </pre>
+      );
+    }
+    return String(value);
+  };
 
   const handleAddImage = () => {
     filePickerRef.current?.click();
@@ -109,10 +196,16 @@ export default function HomePage() {
       return;
     }
 
+    const webPageUrlsArray = webPageUrls
+      .split(/[\n,]+/)
+      .map((url) => url.trim())
+      .filter(Boolean);
+
     const payload = {
       client: "mobile_app_v1",
       hints: { designer: designer, era: era },
       images,
+      web_page_urls: webPageUrlsArray,
     };
 
     console.log("Sending payload:", payload);
@@ -171,6 +264,19 @@ export default function HomePage() {
               value={designer}
               onChange={(e) => setDesigner(e.target.value)}
               className="w-full border rounded px-3 py-2 text-gray-700"
+            />
+          </div>
+
+          <div>
+            <label className="block font-medium mb-2">
+              Web Page URLs (comma or newline separated)
+            </label>
+            <textarea
+              value={webPageUrls}
+              onChange={(e) => setWebPageUrls(e.target.value)}
+              className="w-full border rounded px-3 py-2 text-gray-700"
+              rows={3}
+              placeholder="https://www.bogen33.ch&#10;https://www.h100.ch/"
             />
           </div>
 
@@ -263,6 +369,41 @@ export default function HomePage() {
         {responseData && (
           <div className="mt-6">
             <h2 className="text-lg font-semibold mb-3">Response</h2>
+
+            {(responseData.request_id ||
+              responseData.images_processed ||
+              responseData.processing_time_seconds ||
+              responseData.timestamp) && (
+              <div className="mb-4 bg-gray-50 border rounded p-3 text-sm">
+                <h3 className="font-semibold text-gray-700 mb-2">
+                  Request details
+                </h3>
+                <div className="space-y-1 text-gray-800">
+                  {responseData.request_id && (
+                    <div>
+                      <strong>Request ID:</strong> {responseData.request_id}
+                    </div>
+                  )}
+                  {typeof responseData.images_processed === "number" && (
+                    <div>
+                      <strong>Images processed:</strong>{" "}
+                      {responseData.images_processed}
+                    </div>
+                  )}
+                  {typeof responseData.processing_time_seconds === "number" && (
+                    <div>
+                      <strong>Processing time:</strong>{" "}
+                      {responseData.processing_time_seconds}s
+                    </div>
+                  )}
+                  {responseData.timestamp && (
+                    <div>
+                      <strong>Timestamp:</strong> {responseData.timestamp}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {responseData.error && (
               <div className="mb-4 p-3 border rounded bg-red-50">
@@ -362,61 +503,14 @@ export default function HomePage() {
               <div className="mb-4">
                 <h3 className="font-semibold mb-2">Furniture metadata</h3>
                 <div className="bg-gray-50 border rounded p-3 space-y-2 text-sm">
-                  {Object.entries(responseData.furniture_metadata).map(([k, v]) => {
-                    // Handle null or undefined
-                    if (v === null || v === undefined || v === "") {
-                      return (
-                        <div key={k} className="flex gap-3">
-                          <div className="w-40 text-gray-600">{k}</div>
-                          <div className="flex-1 text-gray-800">-</div>
-                        </div>
-                      );
-                    }
-
-                    // Handle arrays (materials, colors)
-                    if (Array.isArray(v)) {
-                      return (
-                        <div key={k} className="flex gap-3">
-                          <div className="w-40 text-gray-600">{k}</div>
-                          <div className="flex-1 text-gray-800">{v.join(", ")}</div>
-                        </div>
-                      );
-                    }
-
-                    // Handle nested objects (dimensions, confidence_scores)
-                    if (typeof v === "object") {
-                      const entries = Object.entries(v);
-                      return (
-                        <div key={k} className="flex flex-col gap-1">
-                          <div className="font-medium text-gray-700">{k}</div>
-                          <div className="ml-5 text-gray-800 space-y-1">
-                            {entries.length > 0 ? (
-                              entries.map(([subKey, subVal]) => (
-                                <div key={subKey} className="flex gap-2">
-                                  <div className="w-32 text-gray-600">{subKey}</div>
-                                  <div className="flex-1">
-                                    {subVal === null || subVal === undefined || subVal === ""
-                                      ? "-"
-                                      : String(subVal)}
-                                  </div>
-                                </div>
-                              ))
-                            ) : (
-                              <div className="text-gray-600">-</div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    // Handle normal values (string, number)
-                    return (
-                      <div key={k} className="flex gap-3">
-                        <div className="w-40 text-gray-600">{k}</div>
-                        <div className="flex-1 text-gray-800">{String(v)}</div>
+                  {Object.entries(responseData.furniture_metadata).map(([k, v]) => (
+                    <div key={k} className="flex gap-3">
+                      <div className="w-40 text-gray-600">{k}</div>
+                      <div className="flex-1 text-gray-800">
+                        {renderMetadataValue(v)}
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -515,7 +609,7 @@ export default function HomePage() {
                           {Object.entries(meta).map(([k, v]) => (
                             <div key={k}>
                               <strong>{k}:</strong>{" "}
-                              {Array.isArray(v) ? v.join(", ") : String(v)}
+                              {renderInlineValue(v)}
                             </div>
                           ))}
                         </div>
@@ -538,6 +632,11 @@ export default function HomePage() {
                       >
                         <div className="font-medium">{meta.image_name}</div>
                         <div className="text-gray-600 mt-1">
+                          {meta.hash && (
+                            <div>
+                              <strong>Hash:</strong> {meta.hash}
+                            </div>
+                          )}
                           {meta.perspective && (
                             <div>
                               <strong>Perspective:</strong>{" "}
@@ -560,13 +659,165 @@ export default function HomePage() {
                                   ([ck, cv]) => (
                                     <div key={ck}>
                                       <strong>{ck}:</strong>{" "}
-                                      {Array.isArray(cv)
-                                        ? cv.join(", ")
-                                        : String(cv)}
+                                      {renderInlineValue(cv)}
                                     </div>
                                   )
                                 )}
                               </div>
+                            </div>
+                          )}
+                          {meta.web_detection && (
+                            <details className="mt-2">
+                              <summary className="cursor-pointer font-medium text-gray-700">
+                                Web detection
+                              </summary>
+                              <div className="mt-2 space-y-3 text-sm text-gray-700">
+                                {meta.web_detection.web_entities && (
+                                  <div>
+                                    <div className="font-medium mb-1">
+                                      Web entities
+                                    </div>
+                                    <ul className="list-disc pl-5 space-y-1">
+                                      {meta.web_detection.web_entities.map(
+                                        (entity: any, index: number) => (
+                                          <li key={index}>
+                                            <div>
+                                              <strong>Description:</strong>{" "}
+                                              {entity.description ?? "-"}
+                                            </div>
+                                            {entity.entity_id && (
+                                              <div>
+                                                <strong>ID:</strong>{" "}
+                                                {entity.entity_id}
+                                              </div>
+                                            )}
+                                            {entity.score !== undefined && (
+                                              <div>
+                                                <strong>Score:</strong>{" "}
+                                                {entity.score}
+                                              </div>
+                                            )}
+                                          </li>
+                                        )
+                                      )}
+                                    </ul>
+                                  </div>
+                                )}
+                                {meta.web_detection.matching_pages && (
+                                  <div>
+                                    <div className="font-medium mb-1">
+                                      Matching pages
+                                    </div>
+                                    <ul className="list-disc pl-5 space-y-1">
+                                      {meta.web_detection.matching_pages.map(
+                                        (page: any, index: number) => (
+                                          <li key={index}>
+                                            {page.url && (
+                                              <div className="break-all">
+                                                <strong>URL:</strong>{" "}
+                                                {renderAnchor(
+                                                  page.url,
+                                                  page.page_title ?? page.url
+                                                )}
+                                              </div>
+                                            )}
+                                            {page.page_title && (
+                                              <div>
+                                                <strong>Title:</strong>{" "}
+                                                {page.page_title}
+                                              </div>
+                                            )}
+                                          </li>
+                                        )
+                                      )}
+                                    </ul>
+                                  </div>
+                                )}
+                                {meta.web_detection.best_guess_labels &&
+                                  meta.web_detection.best_guess_labels.length >
+                                    0 && (
+                                    <div>
+                                      <div className="font-medium mb-1">
+                                        Best guess labels
+                                      </div>
+                                      <div className="flex flex-wrap gap-2">
+                                        {meta.web_detection.best_guess_labels.map(
+                                          (label: string, index: number) => (
+                                            <span
+                                              key={index}
+                                              className="text-xs bg-gray-100 px-2 py-1 rounded border"
+                                            >
+                                              {label}
+                                            </span>
+                                          )
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+                                {meta.web_detection.similar_image_urls &&
+                                  meta.web_detection.similar_image_urls.length >
+                                    0 && (
+                                    <div>
+                                      <div className="font-medium mb-1">
+                                        Similar image URLs
+                                      </div>
+                                      <ul className="list-disc pl-5 space-y-1 break-all">
+                                        {meta.web_detection.similar_image_urls.map(
+                                          (url: string, index: number) => (
+                                            <li key={index}>
+                                              {renderAnchor(url)}
+                                            </li>
+                                          )
+                                        )}
+                                      </ul>
+                                    </div>
+                                  )}
+                              </div>
+                            </details>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            {Array.isArray(responseData.web_page_images) &&
+              responseData.web_page_images.length > 0 && (
+                <div className="mb-4">
+                  <h3 className="font-semibold mb-2">Web page images</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {responseData.web_page_images.map((img: any, index: number) => (
+                      <div
+                        key={index}
+                        className="border rounded-lg p-3 bg-white text-sm space-y-2"
+                      >
+                        {img.url && (
+                          <div className="flex justify-center">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={img.url}
+                              alt={img.alt ?? `web-page-image-${index}`}
+                              className="h-32 w-full object-cover rounded"
+                            />
+                          </div>
+                        )}
+                        <div className="space-y-1 text-gray-700">
+                          {img.source_url && (
+                            <div className="break-all">
+                              <strong>Source URL:</strong>{" "}
+                              {renderAnchor(img.source_url)}
+                            </div>
+                          )}
+                          {img.url && (
+                            <div className="break-all">
+                              <strong>Image URL:</strong>{" "}
+                              {renderAnchor(img.url)}
+                            </div>
+                          )}
+                          {img.alt && (
+                            <div>
+                              <strong>Alt:</strong> {img.alt}
                             </div>
                           )}
                         </div>
